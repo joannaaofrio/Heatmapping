@@ -167,12 +167,21 @@ def predict_one_point(models, x_mm, y_mm):
     p = np.array([[x_mm], [y_mm]], dtype=float)  # (2,1)
     best_cls = None
     best_score = -np.inf
+    scores = {}
     for cls, kde in models.items():
-        score = kde(p).item()
+        score = float(kde(p).item())
+        cls = int(cls)
+        scores[cls] = score
         if score > best_score:
             best_score = score
             best_cls = cls
-    return best_cls, best_score
+    total = sum(scores.values())
+    if total <= 0 or not np.isfinite(total):
+        return best_cls, best_score, 0.0, []
+    ranked = sorted([(c, 100.0 * s / total) for c, s in scores.items()], key=lambda x: x[1], reverse=True)
+    best_pct = 100.0 * best_score / total
+
+    return best_cls, best_score, best_pct, ranked
 
 
 def dedupe_consecutive(seq):
@@ -261,8 +270,11 @@ def main():
         events = extract_events_from_xy_stream(df, **event_params)
         preds = []
         for e in events:
-            cls, _score = predict_one_point(models, e["x_mm"], e["y_mm"])
-            preds.append(int(cls) if cls is not None else -1)
+            cls, score, pct, ranked = predict_one_point(models, e["x_mm"], e["y_mm"])
+            preds.append(int(cls))
+
+            print(f"  drink {cls}: {pct:.1f}%")
+
 
         if (not args.no_dedupe) and preds:
             preds = dedupe_consecutive(preds)
